@@ -15,7 +15,7 @@ public class VariablesImpl implements Variables {
   //@ public invariant variables != null;
 
   //@ public normal_behavior
-  //@   assignable \everything;
+  //@   assignable \nothing;
   //@   ensures this.variables != null;
   public VariablesImpl();
 

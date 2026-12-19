@@ -9,48 +9,48 @@ import java.util.Set;
 public interface Variables {
 
   //@ public normal_behavior
-  //@   assignable \everything;
+  //@   assignable \nothing;
   //@   ensures \result != null;
   static Variables variables();
 
   //@ public normal_behavior
   //@   requires json != null;
-  //@   assignable \everything;
+  //@   assignable \nothing;
   //@   ensures \result != null;
   static Variables variables(JsonObject json);
 
   //@ public normal_behavior
   //@   requires name != null;
-  //@   assignable \everything;
+  //@   assignable this.objectState;
   //@   ensures \result == this;
   Variables set(String name, /*@ nullable */ String value);
 
   //@ public normal_behavior
   //@   requires name != null;
-  //@   assignable \everything;
+  //@   assignable this.objectState;
   //@   ensures \result == this;
   Variables set(String name, /*@ nullable */ List<String> value);
 
   //@ public normal_behavior
   //@   requires name != null;
-  //@   assignable \everything;
+  //@   assignable this.objectState;
   //@   ensures \result == this;
   Variables set(String name, /*@ nullable */ Map<String, String> value);
 
   //@ public normal_behavior
   //@   requires json != null;
-  //@   assignable \everything;
+  //@   assignable this.objectState;
   //@   ensures \result == this;
   default Variables setAll(JsonObject json);
 
   //@ public normal_behavior
   //@   requires json != null;
-  //@   assignable \everything;
+  //@   assignable this.objectState;
   //@   ensures \result == this;
   Variables addAll(JsonObject json);
 
   //@ public normal_behavior
-  //@   assignable \everything;
+  //@   assignable this.objectState;
   //@   ensures \result == this;
   Variables clear();
 

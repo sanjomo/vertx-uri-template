@@ -22,6 +22,7 @@ public class UriTemplateImpl implements UriTemplate {
   private final List<Term> terms;
 
   //@ public invariant terms != null;
+  //@ public invariant (\forall int i; 0 <= i && i < terms.size(); terms.get(i) != null && ((terms.get(i) instanceof Literals) || (terms.get(i) instanceof Expression)));
 
   //@ private normal_behavior
   //@   ensures mapping != null && PCT_ENCODER != null;
@@ -237,7 +238,8 @@ public class UriTemplateImpl implements UriTemplate {
 
     //@ behavior
     //@   requires variableList != null && variables != null && sb != null;
-    //@   assignable \everything;
+    //@   requires (\forall int k; 0 <= k && k < variableList.size(); variableList.get(k) != null);
+    //@   assignable sb.objectState;
     //@   signals_only java.util.NoSuchElementException, IllegalArgumentException, UnsupportedOperationException;
     void expand(List<Varspec> variableList, Variables variables, boolean allowVariableMiss, StringBuilder sb);
 
@@ -264,7 +266,7 @@ public class UriTemplateImpl implements UriTemplate {
 
     //@ behavior
     //@   requires l != null;
-    //@   assignable \everything;
+    //@   assignable \nothing;
     //@   ensures \result != null;
     String format(List<String> l);
   }
@@ -289,6 +291,7 @@ public class UriTemplateImpl implements UriTemplate {
     private final List<Varspec> value;
 
     //@ public invariant operator != null && value != null;
+    //@ public invariant (\forall int k; 0 <= k && k < value.size(); value.get(k) != null);
 
     //@ public normal_behavior
     //@   requires operator != null;
@@ -430,7 +433,23 @@ public class UriTemplateImpl implements UriTemplate {
     private static boolean isIprivate(int cp);
 
     //@ private normal_behavior
-    //@   ensures true;
+    //@   ensures \result <==> ((0xA0 <= cp && cp <= 0xD7FF)
+    //@     || (0xF900 <= cp && cp <= 0xFDCF)
+    //@     || (0xFDF0 <= cp && cp <= 0xFFEF)
+    //@     || (0x10000 <= cp && cp <= 0x1FFFD)
+    //@     || (0x20000 <= cp && cp <= 0x2FFFD)
+    //@     || (0x30000 <= cp && cp <= 0x3FFFD)
+    //@     || (0x40000 <= cp && cp <= 0x4FFFD)
+    //@     || (0x50000 <= cp && cp <= 0x5FFFD)
+    //@     || (0x60000 <= cp && cp <= 0x6FFFD)
+    //@     || (0x70000 <= cp && cp <= 0x7FFFD)
+    //@     || (0x80000 <= cp && cp <= 0x8FFFD)
+    //@     || (0x90000 <= cp && cp <= 0x9FFFD)
+    //@     || (0xA0000 <= cp && cp <= 0xAFFFD)
+    //@     || (0xB0000 <= cp && cp <= 0xBFFFD)
+    //@     || (0xC0000 <= cp && cp <= 0xCFFFD)
+    //@     || (0xD0000 <= cp && cp <= 0xDFFFD)
+    //@     || (0xE1000 <= cp && cp <= 0xEFFFD));
     //@ pure
     private static boolean isUcschar(int cp);
 
@@ -503,6 +522,8 @@ public class UriTemplateImpl implements UriTemplate {
     //@   requires s != null && 0 <= pos && pos <= s.length();
     //@   assignable this.maxLength, this.digit;
     //@   ensures pos <= \result && \result <= s.length();
+    //@   ensures \result > pos ==> (1 <= this.maxLength && this.maxLength <= 9999);
+    //@   ensures \result == pos ==> this.maxLength == \old(this.maxLength);
     public int parsePrefixModifier(String s, int pos);
 
     //@ public normal_behavior
@@ -510,6 +531,7 @@ public class UriTemplateImpl implements UriTemplate {
     //@   assignable this.maxLength, this.digit;
     //@   ensures pos <= \result && \result <= s.length();
     //@   ensures \result > pos ==> (1 <= this.maxLength && this.maxLength <= 9999);
+    //@   ensures \result == pos ==> this.maxLength == \old(this.maxLength);
     public int parseMaxLength(String s, int pos);
 
     //@ private normal_behavior
@@ -590,26 +612,26 @@ public class UriTemplateImpl implements UriTemplate {
 
     //@ behavior
     //@   requires buff != null;
-    //@   assignable \everything;
+    //@   assignable buff.objectState, encoder.objectState, byteBuffer.*, charBuffer.*;
     //@   signals_only IllegalArgumentException;
     void encodeChar(char ch, StringBuilder buff);
 
     //@ behavior
     //@   requires buff != null;
-    //@   assignable \everything;
+    //@   assignable buff.objectState, encoder.objectState, byteBuffer.*, charBuffer.*;
     //@   signals_only IllegalArgumentException;
     void encodeChars(char ch1, char ch2, StringBuilder buff);
 
     //@ private behavior
     //@   requires buff != null;
-    //@   assignable \everything;
+    //@   assignable buff.objectState, encoder.objectState, byteBuffer.*, charBuffer.*;
     //@   signals_only IllegalArgumentException;
     private /*@ helper */ void encode(StringBuilder buff);
   }
 
   //@ private normal_behavior
   //@   requires s != null && buff != null;
-  //@   assignable \everything;
+  //@   assignable buff.objectState;
   private static void pctEncode(String s, StringBuilder buff);
 
   //@ private normal_behavior

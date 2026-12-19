@@ -320,6 +320,9 @@ public class UriTemplateImpl implements UriTemplate {
 
     String format(List<String> l) {
       StringBuilder out = new StringBuilder(so.prefix);
+      //@ loop_invariant 0 <= i && i <= l.size();
+      //@ loop_assigns i, out.objectState;
+      //@ decreases l.size() - i;
       for (int i = 0; i < l.size(); i++) {
         if (i > 0) {
           out.append(so.delimiter);
@@ -401,6 +404,9 @@ public class UriTemplateImpl implements UriTemplate {
       if (parsedTerms == null) {
         parsedTerms = new ArrayList<>();
       }
+      //@ loop_invariant \old(pos) <= pos && pos <= s.length();
+      //@ loop_invariant parsedTerms != null;
+      //@ decreases s.length() - pos;
       while (true) {
         int idx = parseLiterals(s, pos);
         if (idx > pos) {
@@ -478,6 +484,10 @@ public class UriTemplateImpl implements UriTemplate {
       byte[] buffer = new byte[4];
       int count = 0;
       int startPos = pos;
+      //@ loop_invariant 0 <= count && count <= 4;
+      //@ loop_invariant startPos <= pos && pos <= s.length();
+      //@ loop_assigns count, pos, buffer[*], this.pctEncoded, this.pctEncodedSurrogate;
+      //@ decreases 4 - count;
       while (count < 4 && pos + 2 < s.length() && s.charAt(pos) == '%' && isHEXDIG(s.charAt(pos + 1)) && isHEXDIG(s.charAt(pos + 2))) {
         buffer[count++] = (byte) Integer.parseInt(s.substring(pos + 1, pos + 3), 16);
         pos += 3;
@@ -556,6 +566,9 @@ public class UriTemplateImpl implements UriTemplate {
 
     public int parseLiterals(String s, int pos) {
       literals = new StringBuilder();
+      //@ loop_invariant \old(pos) <= pos && pos <= s.length();
+      //@ loop_invariant literals != null;
+      //@ decreases s.length() - pos;
       while (pos < s.length()) {
         char ch = s.charAt(pos);
         if (ch == 0x21
@@ -616,6 +629,8 @@ public class UriTemplateImpl implements UriTemplate {
           expressionVarspecs.add(varspec);
         }
         pos = idx;
+        //@ loop_invariant \old(pos) <= pos && pos <= s.length();
+        //@ decreases s.length() - pos;
         while (pos < s.length() && s.charAt(pos) == ',' && (idx = parseVarspec(s, pos + 1)) > pos + 1) {
           if (expressionVarspecs != null) {
             expressionVarspecs.add(varspec);
@@ -644,6 +659,9 @@ public class UriTemplateImpl implements UriTemplate {
     public int parseVarname(String s, int pos) {
       sb = new StringBuilder();
       int idx = parseVarchar(s, pos);
+      //@ loop_invariant \old(pos) <= pos && pos <= idx && idx <= s.length();
+      //@ loop_invariant sb != null;
+      //@ decreases s.length() - pos + (idx > pos ? 1 : 0);
       while (idx > pos) {
         pos = idx;
         if (pos < s.length() && s.charAt(pos) == '.') {
@@ -715,6 +733,12 @@ public class UriTemplateImpl implements UriTemplate {
         if ('1' <= ch && ch <= '9') {
           pos++;
           maxLength = ch - '0';
+          //@ loop_invariant 0 <= i && i <= 3;
+          //@ loop_invariant \old(pos) + 1 <= pos && pos <= \old(pos) + 1 + i && pos <= s.length();
+          //@ loop_invariant 1 <= maxLength;
+          //@ loop_invariant (i == 0 ==> maxLength <= 9) && (i == 1 ==> maxLength <= 99) && (i == 2 ==> maxLength <= 999) && (i == 3 ==> maxLength <= 9999);
+          //@ loop_assigns i, pos, maxLength, this.digit;
+          //@ decreases 3 - i;
           for (int i = 0;i < 3;i++) {
             if (parseDIGIT(s, pos) > pos) {
               maxLength = maxLength * 10 + digit;
@@ -745,10 +769,14 @@ public class UriTemplateImpl implements UriTemplate {
     int count = 0;
     int i = 0;
     int len = s.length();
+    //@ loop_invariant 0 <= i && i <= len;
+    //@ loop_invariant 0 <= count && count <= maxCodePoints;
+    //@ loop_assigns i, count;
+    //@ decreases len - i;
     while (i < len && count < maxCodePoints) {
       char ch = s.charAt(i);
       if (Character.isHighSurrogate(ch)) {
-        if (i + 1 >= len || !Character.isLowSurrogate(s.charAt(i + 1))) {
+        if (i >= len - 1 || !Character.isLowSurrogate(s.charAt(i + 1))) {
           throw new IllegalArgumentException("Unpaired UTF-16 surrogate");
         }
         i += 2;
@@ -788,6 +816,8 @@ public class UriTemplateImpl implements UriTemplate {
   private static void encodeString(String s, CharSet allowedSet, boolean allowPctEncoded, StringBuilder buff) {
     int i = 0;
     int len = s.length();
+    //@ loop_invariant 0 <= i && i <= len;
+    //@ decreases len - i;
     while (i < len) {
       char ch = s.charAt(i++);
       if (Character.isSurrogate(ch)) {
@@ -858,6 +888,9 @@ public class UriTemplateImpl implements UriTemplate {
       }
       byteBuffer.flip();
       int limit = byteBuffer.limit();
+      //@ loop_invariant 0 <= i && i <= limit && limit == byteBuffer.limit();
+      //@ loop_assigns i, buff.objectState;
+      //@ decreases limit - i;
       for (int i = 0; i < limit; i++) {
         byte b = byteBuffer.get(i);
         pctEncode(b, buff);
@@ -868,6 +901,9 @@ public class UriTemplateImpl implements UriTemplate {
   // This does need to be fast, since it's used when building a template
   private static void pctEncode(String s, StringBuilder buff) {
     byte[] bytes = s.getBytes(StandardCharsets.UTF_8);
+    //@ loop_invariant 0 <= \count && \count <= bytes.length;
+    //@ loop_assigns buff.objectState;
+    //@ decreases bytes.length - \count;
     for (byte b : bytes) {
       pctEncode(b, buff);
     }

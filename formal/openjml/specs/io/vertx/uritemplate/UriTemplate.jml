@@ -7,7 +7,7 @@ public interface UriTemplate {
 
   //@ public behavior
   //@   requires uri != null;
-  //@   assignable \everything;
+  //@   assignable \nothing;
   //@   ensures \result != null;
   //@   signals_only IllegalArgumentException;
   //@ also public exceptional_behavior
@@ -18,14 +18,14 @@ public interface UriTemplate {
 
   //@ public behavior
   //@   requires variables != null;
-  //@   assignable \everything;
+  //@   assignable \nothing;
   //@   ensures \result != null;
   //@   signals_only IllegalArgumentException, UnsupportedOperationException;
   String expandToString(Variables variables);
 
   //@ public behavior
   //@   requires variables != null && options != null;
-  //@   assignable \everything;
+  //@   assignable \nothing;
   //@   ensures \result != null;
   //@   signals_only java.util.NoSuchElementException, IllegalArgumentException, UnsupportedOperationException;
   String expandToString(Variables variables, ExpandOptions options);
