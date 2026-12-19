@@ -1,0 +1,32 @@
+package io.vertx.uritemplate;
+
+import io.vertx.uritemplate.impl.UriTemplateImpl;
+
+//@ non_null_by_default
+public interface UriTemplate {
+
+  //@ public behavior
+  //@   requires uri != null;
+  //@   assignable \nothing;
+  //@   ensures \result != null;
+  //@   signals_only IllegalArgumentException;
+  //@ also public exceptional_behavior
+  //@   requires uri == null;
+  //@   assignable \nothing;
+  //@   signals_only IllegalArgumentException;
+  static UriTemplate of(/*@ nullable */ String uri);
+
+  //@ public behavior
+  //@   requires variables != null;
+  //@   assignable \nothing;
+  //@   ensures \result != null;
+  //@   signals_only IllegalArgumentException, UnsupportedOperationException;
+  String expandToString(Variables variables);
+
+  //@ public behavior
+  //@   requires variables != null && options != null;
+  //@   assignable \nothing;
+  //@   ensures \result != null;
+  //@   signals_only java.util.NoSuchElementException, IllegalArgumentException, UnsupportedOperationException;
+  String expandToString(Variables variables, ExpandOptions options);
+}
