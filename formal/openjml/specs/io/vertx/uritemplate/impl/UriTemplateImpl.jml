@@ -1,0 +1,641 @@
+package io.vertx.uritemplate.impl;
+
+import io.netty.util.collection.CharObjectMap;
+import io.vertx.uritemplate.ExpandOptions;
+import io.vertx.uritemplate.UriTemplate;
+import io.vertx.uritemplate.Variables;
+import java.nio.ByteBuffer;
+import java.nio.CharBuffer;
+import java.nio.charset.CharsetEncoder;
+import java.util.List;
+import java.util.Map;
+
+//@ non_null_by_default
+public class UriTemplateImpl implements UriTemplate {
+
+  //@ spec_public
+  private static final CharObjectMap<Operator> mapping;
+  //@ spec_public
+  private static final ThreadLocal<PctEncoder> PCT_ENCODER;
+
+  //@ spec_public
+  private final List<Term> terms;
+
+  //@ public invariant terms != null;
+  //@ public invariant (\forall int i; 0 <= i && i < terms.size(); terms.get(i) != null && ((terms.get(i) instanceof Literals) || (terms.get(i) instanceof Expression)));
+
+  //@ private normal_behavior
+  //@   ensures mapping != null && PCT_ENCODER != null;
+  //@ static_initializer
+
+  interface CharSet {
+    //@ public normal_behavior
+    //@   ensures true;
+    //@ pure
+    boolean contains(char ch);
+  }
+
+  public abstract static class Term {
+    //@ public normal_behavior
+    //@   ensures true;
+    //@ pure
+    public Term();
+  }
+
+  public abstract static class SOperator {
+    //@ spec_public
+    private final CharSet allowedSet;
+    //@ spec_public
+    private final String prefix;
+    //@ spec_public
+    private final String delimiter;
+    //@ spec_public
+    final char[] chars;
+
+    //@ invariant allowedSet != null && prefix != null && delimiter != null && chars != null;
+
+    //@ normal_behavior
+    //@   requires allowedSet != null && prefix != null && delimiter != null && chars != null;
+    //@   ensures this.allowedSet == allowedSet && this.prefix == prefix && this.delimiter == delimiter;
+    //@ pure
+    SOperator(CharSet allowedSet, String prefix, String delimiter, char... chars);
+
+    //@ behavior
+    //@   requires name != null && value != null;
+    //@   assignable \nothing;
+    //@   ensures \result != null;
+    //@   signals_only UnsupportedOperationException;
+    String join(boolean entry, String name, String value);
+
+    //@ behavior
+    //@   requires s != null;
+    //@   assignable \everything;
+    //@   ensures \result != null;
+    //@   signals_only IllegalArgumentException;
+    String encodeName(String s);
+
+    //@ behavior
+    //@   requires s != null;
+    //@   assignable \everything;
+    //@   ensures \result != null;
+    //@   signals_only IllegalArgumentException;
+    String encodeValue(String s);
+
+    //@ behavior
+    //@   requires s != null;
+    //@   assignable \everything;
+    //@   ensures \result != null;
+    //@   signals_only IllegalArgumentException;
+    String encode(String s, boolean allowPctEncoded);
+  }
+
+  private static class Cat1 extends SOperator {
+    //@ public normal_behavior
+    //@   requires allowedSet != null && prefix != null && delimiter != null && chars != null;
+    //@ pure
+    public Cat1(CharSet allowedSet, String prefix, String delimiter, char... chars);
+
+    //@ also normal_behavior
+    //@   requires name != null && value != null;
+    //@   ensures entry ==> \result.equals(name + "=" + value);
+    //@   ensures !entry ==> \result.equals(value);
+    //@ pure
+    String join(boolean entry, String name, String value);
+  }
+
+  private static class Cat2 extends SOperator {
+    //@ public normal_behavior
+    //@   requires allowedSet != null && prefix != null && delimiter != null && chars != null;
+    //@ pure
+    public Cat2(CharSet allowedSet, String prefix, String delimiter, char... chars);
+
+    //@ also normal_behavior
+    //@   requires name != null && value != null;
+    //@   ensures \result != null && (!value.isEmpty() ==> \result.equals(name + "=" + value));
+    //@ pure
+    String join(boolean entry, String name, String value);
+  }
+
+  private static class SimpleStringExpansion extends Cat1 {
+    //@ public normal_behavior
+    //@   ensures true;
+    //@ pure
+    public SimpleStringExpansion();
+  }
+
+  private static class ReservedExpansion extends Cat1 {
+    //@ public normal_behavior
+    //@   ensures true;
+    //@ pure
+    public ReservedExpansion();
+
+    //@ also behavior
+    //@   requires s != null;
+    //@   assignable \everything;
+    //@   ensures \result != null;
+    //@   signals_only IllegalArgumentException;
+    String encodeName(String s);
+
+    //@ also behavior
+    //@   requires s != null;
+    //@   assignable \everything;
+    //@   ensures \result != null;
+    //@   signals_only IllegalArgumentException;
+    String encodeValue(String s);
+  }
+
+  private static class FragmentExpansion extends Cat1 {
+    //@ public normal_behavior
+    //@   ensures true;
+    //@ pure
+    public FragmentExpansion();
+
+    //@ also behavior
+    //@   requires s != null;
+    //@   assignable \everything;
+    //@   ensures \result != null;
+    //@   signals_only IllegalArgumentException;
+    String encodeName(String s);
+
+    //@ also behavior
+    //@   requires s != null;
+    //@   assignable \everything;
+    //@   ensures \result != null;
+    //@   signals_only IllegalArgumentException;
+    String encodeValue(String s);
+  }
+
+  private static class LabelExpansionWithDotPrefix extends Cat1 {
+    //@ public normal_behavior
+    //@   ensures true;
+    //@ pure
+    public LabelExpansionWithDotPrefix();
+  }
+
+  private static class PathSegmentExpansion extends Cat1 {
+    //@ public normal_behavior
+    //@   ensures true;
+    //@ pure
+    public PathSegmentExpansion();
+  }
+
+  private static class PathStyleParameterExpansion extends Cat2 {
+    //@ public normal_behavior
+    //@   ensures true;
+    //@ pure
+    public PathStyleParameterExpansion();
+
+    //@ also normal_behavior
+    //@   requires name != null && value != null;
+    //@   ensures value.isEmpty() ==> \result.equals(name);
+    //@   ensures !value.isEmpty() ==> \result.equals(name + "=" + value);
+    //@ pure
+    String join(boolean entry, String name, String value);
+  }
+
+  private static class FormStyleQueryExpansion extends Cat2 {
+    //@ public normal_behavior
+    //@   ensures true;
+    //@ pure
+    public FormStyleQueryExpansion();
+  }
+
+  private static class FormStyleQueryContinuation extends Cat2 {
+    //@ public normal_behavior
+    //@   ensures true;
+    //@ pure
+    public FormStyleQueryContinuation();
+  }
+
+  private static class Future extends SOperator {
+    //@ public normal_behavior
+    //@   ensures true;
+    //@ pure
+    public Future();
+  }
+
+  public enum Operator {
+    SIMPLE_STRING_EXPANSION,
+    RESERVED_EXPANSION,
+    LABEL_EXPANSION_WITH_DOT_PREFIX,
+    PATH_SEGMENT_EXPANSION,
+    PATH_STYLE_PARAMETER_EXPANSION,
+    FORM_STYLE_QUERY_EXPANSION,
+    FORM_STYLE_QUERY_CONTINUATION,
+    FRAGMENT_EXPANSION,
+    FUTURE;
+
+    //@ spec_public
+    private final SOperator so;
+
+    //@ invariant so != null;
+
+    //@ private normal_behavior
+    //@   requires s != null;
+    //@   ensures this.so == s;
+    //@ pure
+    private Operator(SOperator s);
+
+    //@ behavior
+    //@   requires variableList != null && variables != null && sb != null;
+    //@   requires (\forall int k; 0 <= k && k < variableList.size(); variableList.get(k) != null);
+    //@   assignable sb.objectState;
+    //@   signals_only java.util.NoSuchElementException, IllegalArgumentException, UnsupportedOperationException;
+    void expand(List<Varspec> variableList, Variables variables, boolean allowVariableMiss, StringBuilder sb);
+
+    //@ behavior
+    //@   requires variable != null && value != null;
+    //@   assignable \everything;
+    //@   ensures \result != null;
+    //@   signals_only IllegalArgumentException, UnsupportedOperationException;
+    String format(Varspec variable, String value);
+
+    //@ behavior
+    //@   requires variable != null && value != null;
+    //@   assignable \everything;
+    //@   ensures \result != null;
+    //@   signals_only IllegalArgumentException, UnsupportedOperationException;
+    List<String> format(Varspec variable, List<String> value);
+
+    //@ behavior
+    //@   requires variable != null && value != null;
+    //@   assignable \everything;
+    //@   ensures \result != null;
+    //@   signals_only IllegalArgumentException, UnsupportedOperationException;
+    List<String> format(Varspec variable, Map<String, String> value);
+
+    //@ behavior
+    //@   requires l != null;
+    //@   assignable \nothing;
+    //@   ensures \result != null;
+    String format(List<String> l);
+  }
+
+  public static final class Literals extends Term {
+    //@ spec_public
+    private final String value;
+
+    //@ public invariant value != null;
+
+    //@ private normal_behavior
+    //@   requires value != null;
+    //@   ensures this.value == value;
+    //@ pure
+    private Literals(String value);
+  }
+
+  public static final class Expression extends Term {
+    //@ spec_public
+    private final Operator operator;
+    //@ spec_public
+    private final List<Varspec> value;
+
+    //@ public invariant operator != null && value != null;
+    //@ public invariant (\forall int k; 0 <= k && k < value.size(); value.get(k) != null);
+
+    //@ public normal_behavior
+    //@   requires operator != null;
+    //@   ensures this.operator == operator && this.value != null;
+    //@ pure
+    public Expression(Operator operator);
+
+    //@ public normal_behavior
+    //@   requires operator != null && value != null;
+    //@   ensures this.operator == operator && this.value != null;
+    //@ pure
+    public Expression(Operator operator, List<Varspec> value);
+  }
+
+  public static final class Varspec {
+    public final String varname;
+    public final String decoded;
+    public final int maxLength;
+    public final boolean exploded;
+
+    //@ public invariant varname != null && decoded != null;
+    //@ public invariant maxLength == -1 || (1 <= maxLength && maxLength <= 9999);
+
+    //@ private normal_behavior
+    //@   requires varname != null && decoded != null;
+    //@   requires maxLength == -1 || (1 <= maxLength && maxLength <= 9999);
+    //@   ensures this.varname == varname && this.decoded == decoded;
+    //@   ensures this.maxLength == maxLength && this.exploded == exploded;
+    //@ pure
+    private Varspec(String varname, String decoded, int maxLength, boolean exploded);
+  }
+
+  public static class Parser {
+    //@ spec_public nullable
+    private UriTemplateImpl template;
+    //@ spec_public nullable
+    private List<Term> parsedTerms;
+    //@ spec_public nullable
+    private List<Varspec> expressionVarspecs;
+    //@ spec_public
+    private int digit;
+    //@ spec_public
+    private char pctEncoded;
+    //@ spec_public
+    private char pctEncodedSurrogate;
+    //@ nullable
+    public StringBuilder literals;
+    //@ nullable
+    public Varspec varspec;
+    //@ spec_public nullable
+    private StringBuilder sb;
+    //@ spec_public
+    private boolean exploded;
+    //@ spec_public
+    private int maxLength;
+
+    //@ public normal_behavior
+    //@   ensures true;
+    //@ pure
+    public Parser();
+
+    //@ public behavior
+    //@   requires s != null;
+    //@   assignable \everything;
+    //@   ensures \result != null;
+    //@   signals_only IllegalArgumentException;
+    //@ also public exceptional_behavior
+    //@   requires s == null;
+    //@   assignable \nothing;
+    //@   signals_only IllegalArgumentException;
+    public UriTemplateImpl parseURITemplate(/*@ nullable */ String s);
+
+    //@ public behavior
+    //@   requires s != null && 0 <= pos && pos <= s.length();
+    //@   assignable \everything;
+    //@   ensures pos <= \result && \result <= s.length();
+    //@   ensures this.parsedTerms != null;
+    //@   signals_only IllegalArgumentException;
+    public int parseURITemplate(String s, int pos);
+
+    //@ public behavior
+    //@   requires s != null && 0 <= pos && pos <= s.length();
+    //@   assignable \everything;
+    //@   ensures \result == pos || (\result >= pos + 3 && \result <= s.length());
+    //@   signals_only IllegalArgumentException;
+    public int parseExpression(String s, int pos);
+
+    //@ private normal_behavior
+    //@   ensures \result <==> (('A' <= ch && ch <= 'Z') || ('a' <= ch && ch <= 'z'));
+    //@ pure
+    private static boolean isALPHA(char ch);
+
+    //@ public normal_behavior
+    //@   requires s != null && 0 <= pos && pos <= s.length();
+    //@   assignable this.digit;
+    //@   ensures \result == pos || (\result == pos + 1 && \result <= s.length() && 0 <= this.digit && this.digit <= 9);
+    public int parseDIGIT(String s, int pos);
+
+    //@ private normal_behavior
+    //@   ensures \result <==> ('0' <= ch && ch <= '9');
+    //@ pure
+    private static boolean isDIGIT(char ch);
+
+    //@ normal_behavior
+    //@   ensures \result <==> (('0' <= ch && ch <= '9') || ('A' <= ch && ch <= 'F') || ('a' <= ch && ch <= 'f'));
+    //@ pure
+    static boolean isHEXDIG(char ch);
+
+    //@ private behavior
+    //@   requires s != null && 0 <= pos && pos <= s.length();
+    //@   assignable \everything;
+    //@   ensures pos <= \result && \result <= s.length();
+    //@   signals_only IllegalArgumentException;
+    private int parsePctEncoded(String s, int pos);
+
+    //@ private normal_behavior
+    //@   ensures \result <==> (isALPHA(ch) || isDIGIT(ch) || ch == '-' || ch == '.' || ch == '_' || ch == '~');
+    //@ pure
+    private static boolean isUnreserved(char ch);
+
+    //@ private normal_behavior
+    //@   ensures \result <==> (isGenDelims(ch) || isSubDelims(ch));
+    //@ pure
+    private static boolean isReserved(char ch);
+
+    //@ private normal_behavior
+    //@   ensures \result <==> (ch == ':' || ch == '/' || ch == '?' || ch == '#' || ch == '[' || ch == ']' || ch == '@');
+    //@ pure
+    private static boolean isGenDelims(char ch);
+
+    //@ private normal_behavior
+    //@   ensures \result <==> (ch == '!' || ch == '$' || ch == '&' || ch == '\'' || ch == '(' || ch == ')' || ch == '*' || ch == '+' || ch == ',' || ch == ';' || ch == '=');
+    //@ pure
+    private static boolean isSubDelims(char ch);
+
+    //@ private normal_behavior
+    //@   ensures \result <==> ((0xE000 <= cp && cp <= 0xF8FF) || (0xF0000 <= cp && cp <= 0xFFFFD) || (0x100000 <= cp && cp <= 0x10FFFD));
+    //@ pure
+    private static boolean isIprivate(int cp);
+
+    //@ private normal_behavior
+    //@   ensures \result <==> ((0xA0 <= cp && cp <= 0xD7FF)
+    //@     || (0xF900 <= cp && cp <= 0xFDCF)
+    //@     || (0xFDF0 <= cp && cp <= 0xFFEF)
+    //@     || (0x10000 <= cp && cp <= 0x1FFFD)
+    //@     || (0x20000 <= cp && cp <= 0x2FFFD)
+    //@     || (0x30000 <= cp && cp <= 0x3FFFD)
+    //@     || (0x40000 <= cp && cp <= 0x4FFFD)
+    //@     || (0x50000 <= cp && cp <= 0x5FFFD)
+    //@     || (0x60000 <= cp && cp <= 0x6FFFD)
+    //@     || (0x70000 <= cp && cp <= 0x7FFFD)
+    //@     || (0x80000 <= cp && cp <= 0x8FFFD)
+    //@     || (0x90000 <= cp && cp <= 0x9FFFD)
+    //@     || (0xA0000 <= cp && cp <= 0xAFFFD)
+    //@     || (0xB0000 <= cp && cp <= 0xBFFFD)
+    //@     || (0xC0000 <= cp && cp <= 0xCFFFD)
+    //@     || (0xD0000 <= cp && cp <= 0xDFFFD)
+    //@     || (0xE1000 <= cp && cp <= 0xEFFFD));
+    //@ pure
+    private static boolean isUcschar(int cp);
+
+    //@ public behavior
+    //@   requires s != null && 0 <= pos && pos <= s.length();
+    //@   assignable \everything;
+    //@   ensures pos <= \result && \result <= s.length();
+    //@   ensures this.literals != null;
+    //@   signals_only IllegalArgumentException;
+    public int parseLiterals(String s, int pos);
+
+    //@ private normal_behavior
+    //@   ensures \result <==> (isOpLevel2(ch) || isOpLevel3(ch) || isOpReserve(ch));
+    //@ pure
+    private static boolean isOperator(char ch);
+
+    //@ private normal_behavior
+    //@   ensures \result <==> (ch == '+' || ch == '#');
+    //@ pure
+    private static boolean isOpLevel2(char ch);
+
+    //@ private normal_behavior
+    //@   ensures \result <==> (ch == '.' || ch == '/' || ch == ';' || ch == '?' || ch == '&');
+    //@ pure
+    private static boolean isOpLevel3(char ch);
+
+    //@ private normal_behavior
+    //@   ensures \result <==> (ch == '=' || ch == ',' || ch == '!' || ch == '@' || ch == '|');
+    //@ pure
+    private static boolean isOpReserve(char ch);
+
+    //@ public behavior
+    //@   requires s != null && 0 <= pos && pos <= s.length();
+    //@   assignable \everything;
+    //@   ensures \result == pos || (\result > pos && \result <= s.length());
+    //@   signals_only IllegalArgumentException;
+    public int parseVariableList(String s, int pos);
+
+    //@ public behavior
+    //@   requires s != null && 0 <= pos && pos <= s.length();
+    //@   assignable \everything;
+    //@   ensures \result == pos || (\result > pos && \result <= s.length() && this.varspec != null);
+    //@   ensures \result == pos ==> this.varspec == null;
+    //@   signals_only IllegalArgumentException;
+    public int parseVarspec(String s, int pos);
+
+    //@ public behavior
+    //@   requires s != null && 0 <= pos && pos <= s.length();
+    //@   assignable \everything;
+    //@   ensures pos <= \result && \result <= s.length();
+    //@   ensures this.sb != null;
+    //@   signals_only IllegalArgumentException;
+    public int parseVarname(String s, int pos);
+
+    //@ private behavior
+    //@   requires s != null && 0 <= pos && pos <= s.length() && this.sb != null;
+    //@   assignable \everything;
+    //@   ensures pos <= \result && \result <= s.length();
+    //@   signals_only IllegalArgumentException;
+    private int parseVarchar(String s, int pos);
+
+    //@ public normal_behavior
+    //@   requires s != null && 0 <= pos && pos <= s.length();
+    //@   assignable this.exploded, this.maxLength, this.digit;
+    //@   ensures pos <= \result && \result <= s.length();
+    //@   ensures this.maxLength == -1 || (1 <= this.maxLength && this.maxLength <= 9999);
+    public int parseModifierLevel4(String s, int pos);
+
+    //@ public normal_behavior
+    //@   requires s != null && 0 <= pos && pos <= s.length();
+    //@   assignable this.maxLength, this.digit;
+    //@   ensures pos <= \result && \result <= s.length();
+    //@   ensures \result > pos ==> (1 <= this.maxLength && this.maxLength <= 9999);
+    //@   ensures \result == pos ==> this.maxLength == \old(this.maxLength);
+    public int parsePrefixModifier(String s, int pos);
+
+    //@ public normal_behavior
+    //@   requires s != null && 0 <= pos && pos <= s.length();
+    //@   assignable this.maxLength, this.digit;
+    //@   ensures pos <= \result && \result <= s.length();
+    //@   ensures \result > pos ==> (1 <= this.maxLength && this.maxLength <= 9999);
+    //@   ensures \result == pos ==> this.maxLength == \old(this.maxLength);
+    public int parseMaxLength(String s, int pos);
+
+    //@ private normal_behavior
+    //@   ensures \result <==> (ch == '*');
+    //@ pure
+    private static boolean isExplode(char ch);
+  }
+
+  //@ public normal_behavior
+  //@   assignable \everything;
+  //@   ensures this.terms != null;
+  public UriTemplateImpl();
+
+  //@ public normal_behavior
+  //@   requires terms != null;
+  //@   assignable \everything;
+  //@   ensures this.terms != null;
+  public UriTemplateImpl(List<Term> terms);
+
+  //@ private behavior
+  //@   requires s != null && maxCodePoints > 0;
+  //@   assignable \nothing;
+  //@   ensures \result != null;
+  //@   signals_only IllegalArgumentException;
+  private static String truncateCodePoints(String s, int maxCodePoints);
+
+  //@ also public behavior
+  //@   requires variables != null && options != null;
+  //@   assignable \everything;
+  //@   ensures \result != null;
+  //@   signals_only java.util.NoSuchElementException, IllegalArgumentException, UnsupportedOperationException;
+  public String expandToString(Variables variables, ExpandOptions options);
+
+  //@ also public behavior
+  //@   requires variables != null;
+  //@   assignable \everything;
+  //@   ensures \result != null;
+  //@   signals_only IllegalArgumentException, UnsupportedOperationException;
+  public String expandToString(Variables variables);
+
+  //@ private behavior
+  //@   requires variables != null;
+  //@   assignable \everything;
+  //@   ensures \result != null;
+  //@   signals_only java.util.NoSuchElementException, IllegalArgumentException, UnsupportedOperationException;
+  private String expandToString(Variables variables, boolean allowVariableMiss);
+
+  //@ private behavior
+  //@   requires s != null && allowedSet != null && buff != null;
+  //@   assignable \everything;
+  //@   signals_only IllegalArgumentException;
+  private static void encodeString(String s, CharSet allowedSet, boolean allowPctEncoded, StringBuilder buff);
+
+  //@ private behavior
+  //@   requires allowedSet != null && buff != null;
+  //@   assignable \everything;
+  //@   signals_only IllegalArgumentException;
+  private static void encodeChar(char ch, CharSet allowedSet, StringBuilder buff);
+
+  private static class PctEncoder {
+    //@ spec_public
+    private final CharsetEncoder encoder;
+    //@ spec_public
+    private final ByteBuffer byteBuffer;
+    //@ spec_public
+    private final CharBuffer charBuffer;
+
+    //@ invariant encoder != null && byteBuffer != null && charBuffer != null;
+    //@ invariant charBuffer.capacity() == 2 && byteBuffer.capacity() == 6;
+    //@ invariant charBuffer.position() == 0 && charBuffer.limit() == 2;
+    //@ invariant byteBuffer.position() == 0 && byteBuffer.limit() == 6;
+
+    //@ private normal_behavior
+    //@   assignable \everything;
+    //@   ensures charBuffer.position() == 0 && charBuffer.limit() == 2;
+    //@   ensures byteBuffer.position() == 0 && byteBuffer.limit() == 6;
+    private PctEncoder();
+
+    //@ behavior
+    //@   requires buff != null;
+    //@   assignable buff.objectState, encoder.objectState, byteBuffer.*, charBuffer.*;
+    //@   signals_only IllegalArgumentException;
+    void encodeChar(char ch, StringBuilder buff);
+
+    //@ behavior
+    //@   requires buff != null;
+    //@   assignable buff.objectState, encoder.objectState, byteBuffer.*, charBuffer.*;
+    //@   signals_only IllegalArgumentException;
+    void encodeChars(char ch1, char ch2, StringBuilder buff);
+
+    //@ private behavior
+    //@   requires buff != null;
+    //@   assignable buff.objectState, encoder.objectState, byteBuffer.*, charBuffer.*;
+    //@   signals_only IllegalArgumentException;
+    private /*@ helper */ void encode(StringBuilder buff);
+  }
+
+  //@ private normal_behavior
+  //@   requires s != null && buff != null;
+  //@   assignable buff.objectState;
+  private static void pctEncode(String s, StringBuilder buff);
+
+  //@ private normal_behavior
+  //@   requires buff != null;
+  //@   assignable buff.objectState;
+  private static void pctEncode(byte b, StringBuilder buff);
+}
